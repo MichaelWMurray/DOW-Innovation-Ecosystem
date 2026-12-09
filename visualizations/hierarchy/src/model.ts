@@ -5,7 +5,15 @@ import {hierarchy, packSiblings, packEnclose, type HierarchyCircularNode} from '
 import snapshot from './draft.json';
 
 import logoData from './logos.json';
-export const logos: Record<string,string> = logoData;
+const bundledLogos: Record<string,string> = logoData;
+let workbookLogos = new Map<string, string>();
+
+export function organizationLogo(id: string, failedSources: ReadonlySet<string>) {
+  const workbookLogo = workbookLogos.get(id);
+  if (workbookLogo && !failedSources.has(workbookLogo)) return workbookLogo;
+  const bundledLogo = bundledLogos[id];
+  return bundledLogo && !failedSources.has(bundledLogo) ? bundledLogo : '';
+}
 const hiddenRoot = 'IEORG-0240';
 const workbookOrganizations: WorkbookOrg[] = snapshot.organizations;
 export const organizations = workbookOrganizations.filter(org => org.id !== hiddenRoot);
@@ -85,6 +93,7 @@ export function levelLayout(focus: Circle, showLending: boolean) {
 export const byId = new Map(layout.descendants().map(node => [node.data.id, node]));
 export const money = new Map(funding.map(item => [item.orgId, item]));
 export function applyWorkbookData(next: ReturnType<typeof validateWorkbook>) {
+  workbookLogos = next.workbookLogos;
   workbookOrganizations.splice(0, workbookOrganizations.length, ...next.organizations);
   organizations.splice(0, organizations.length, ...next.organizations.filter(org => org.id !== hiddenRoot));
   money.clear();

@@ -5,7 +5,7 @@ import {rollups, procurement, procurementByBranch, lendingAuthority, creditSubsi
 import approvedActivityData from './approved-activities.json';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
-import {acronym, alphabetical, byId, color, components, history, layout, logos, levelLayout, placeholderLogo, money, organizations, orgTypes, overview, search, type Circle} from './model';
+import {acronym, alphabetical, byId, color, components, history, layout, organizationLogo, levelLayout, placeholderLogo, money, organizations, orgTypes, overview, search, type Circle} from './model';
 import './style.css';
 import {zoom, zoomIdentity, type ZoomBehavior} from 'd3-zoom';
 import {select as selectElement} from 'd3-selection';
@@ -55,6 +55,7 @@ function App() {
   const focus = byId.get(view.focus) ?? layout;
   const selected = byId.get(view.selected);
   const org = selected?.data.org;
+  const detailLogo = org ? organizationLogo(org.id, failedLogos) : '';
   const approvedActivities = approvedActivityData[view.selected as keyof typeof approvedActivityData] ?? [];
 
   const amount = org && money.get(org.id);
@@ -301,7 +302,7 @@ function App() {
                 const creditSubsidy = creditSubsidyByBranch.get(id) ?? 0;
                 const quantified = creditSubsidy > 0 || procurementAmount > 0 || !!branchFunding || (amount?.status==='supported' && Number(amount.amountMillionsDecimal)>0);
                 const muted = isFiltered && !context.has(id);
-                const href = logos[id] && !failedLogos.has(id) ? logos[id] : placeholderLogo(node);
+                const logo = organizationLogo(id, failedLogos);
                 const lending = showLending ? lendingAuthority.get(id) : undefined;
                 const displayAmount = lending ? '$'+(lending.amount/1000)+'B' : creditSubsidy ? formatRollup((branchFunding?.amountMillions ?? Number(amount?.amountMillionsDecimal ?? 0)) + creditSubsidy, branchFunding?.ambiguousPools ?? 0) + ' including credit subsidy' : branchFunding ? formatRollup(branchFunding.amountMillions, branchFunding.ambiguousPools) + ' RDT&E hierarchy scope' : amount?.status==='supported' ? '$'+Number(amount!.amountMillionsDecimal).toLocaleString(undefined,{maximumFractionDigits:3})+'M' :
                   amount?.status==='supported' ? '$0M' : 'Scope unavailable';
@@ -309,9 +310,9 @@ function App() {
                   onClick={event => {event.stopPropagation();select(byId.get(id)!);}} onDoubleClick={event=>{event.stopPropagation();go(byId.get(id)!);}}>
                   <defs><clipPath id={'clip-'+id}><circle cx={x} cy={y} r={r}/></clipPath></defs>
                   <circle cx={x} cy={y} r={r} fill="white"/>
-                  <image href={href} x={x-r} y={y-r} width={2*r} height={2*r}
+                  <image href={logo || placeholderLogo(node)} x={x-r} y={y-r} width={2*r} height={2*r}
                     opacity={node.children?.length ? .16 : 1} preserveAspectRatio="xMidYMid slice" clipPath={'url(#clip-'+id+')'}
-                    onError={() => setFailedLogos(old => new Set([...old,id]))}/>
+                    onError={logo ? () => setFailedLogos(old => new Set([...old,logo])) : undefined}/>
                   <circle cx={x} cy={y} r={r} fill="none" stroke={view.selected===id?'#14243a':color(node)[1]}
                     strokeWidth={view.selected===id?3:1.7} vectorEffect="non-scaling-stroke"
                     strokeDasharray={quantified?undefined:'4 3'}/>
@@ -333,8 +334,8 @@ function App() {
         {org && selected ? <>
 <button className="zoomTo" onClick={()=>go(selected)}>Zoom to organization</button>
           <div className="identity"><div className="acronym" style={{background:color(selected)[0]}}>
-            {logos[org.id] && !failedLogos.has(org.id) ? <img src={logos[org.id]} alt={org.label+' logo'} width="52" height="52"
-              style={{objectFit:'contain'}} onError={() => setFailedLogos(old => new Set([...old,org.id]))}/> : acronym(org)}</div>
+            {detailLogo ? <img src={detailLogo} alt={org.label+' logo'} width="52" height="52"
+              style={{objectFit:'contain'}} onError={() => setFailedLogos(old => new Set([...old,detailLogo]))}/> : acronym(org)}</div>
           <div className="kicker">{org.id}</div></div>
           <h2>{org.label}</h2>
           <div className="tags">{[org.type,org.orgType].filter(Boolean).map((label,index) => <span key={index}>{label}</span>)}</div>

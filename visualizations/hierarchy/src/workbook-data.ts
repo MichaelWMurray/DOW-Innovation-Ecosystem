@@ -49,10 +49,11 @@ const rounded = (value: number) => Math.round(value * 1e6) / 1e6;
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 // Resolve columns by header so inserting or moving columns does not change the data read.
-function columns(rows: string[][], tab: string, names: string[]) {
+function columns(rows: string[][], tab: string, names: string[], optionalNames: string[] = []) {
   const header = rows.findIndex(row => row.includes(names[0]));
   const positions = names.map(name => rows[header]?.indexOf(name) ?? -1);
   if (positions.includes(-1)) throw Error(tab + ' is missing required columns');
+  positions.push(...optionalNames.map(name => rows[header].indexOf(name)));
   return rows.map((row, index) => index > header ? positions.map(position => row[position] ?? '') : []);
 }
 
@@ -61,11 +62,15 @@ export type WorkbookOrg = Omit<typeof snapshot.organizations[number], never>;
 function readOrganizations(rows: string[][]) {
   const originals = new Map(snapshot.organizations.map(org => [org.id, org]));
   const entries = columns(rows, 'Organizations', ['Org ID', 'Innovation organization', 'Org type',
-    'Acronym', 'Parent organization', 'Parent Org ID', 'Managing organization', 'Manager Org ID']);
+    'Acronym', 'Parent organization', 'Parent Org ID', 'Managing organization', 'Manager Org ID'], ['Image (Base64)']);
   const organizations = new Map<string, WorkbookOrg>();
-  for (const [id, label, orgType, acronym, rawParent, parentId, rawManager, managerId] of entries) {
+  const workbookLogos = new Map<string, string>();
+  for (const [id, label, orgType, acronym, rawParent, parentId, rawManager, managerId, image] of entries) {
     if (!id) continue;
     if (!/^IEORG-\d+$/.test(id) || !label || organizations.has(id)) throw Error('Invalid or duplicate organization ID: ' + id);
+    const logo = image.trim();
+    const data = /^data:image\/(?:png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(logo);
+    if (data && data[1].length % 4 === 0) workbookLogos.set(id, logo);
     const original = originals.get(id);
     organizations.set(id, {
       description: '', location: null, logoAssetKey: null, type: null, website: null, year: null,
@@ -88,11 +93,11 @@ function readOrganizations(rows: string[][]) {
       parentId = parent.parentId;
     }
   }
-  return [...organizations.values()];
+  return {organizations: [...organizations.values()], workbookLogos};
 }
 
 export function validateWorkbook([fundingSource, ledgerSource, extraSource, organizationSource]: string[][][]) {
-  const organizations = readOrganizations(organizationSource);
+  const {organizations, workbookLogos} = readOrganizations(organizationSource);
   const expected = new Set(organizations.map(org => org.id));
   const fundingRows = columns(fundingSource, 'Funding by Organization', ['Organization ID', 'Organization',
     'Selected funding ($M)', 'Selected scopes', 'Funding evidence',
@@ -259,5 +264,5 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
       awardEvidence.set(orgId,records);
     }
   }
-  return {organizations,funding,pendingSummaries,rollups,supplemental,referenceFunding,awardEvidence};
+  return {organizations,workbookLogos,funding,pendingSummaries,rollups,supplemental,referenceFunding,awardEvidence};
 }
