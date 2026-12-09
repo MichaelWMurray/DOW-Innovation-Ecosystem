@@ -1,5 +1,10 @@
 import snapshot from './draft.json';
-import nonRdte from './non-rdte.json';
+type SupplementalRecord = {amount: number; basis: string};
+export type SupplementalFunding = {
+  procurement: Record<string, SupplementalRecord & {components: {label: string; amount: number}[]}>;
+  credit: Record<string, SupplementalRecord>;
+  authority: Record<string, SupplementalRecord>;
+};
 
 export const workbookId = '1SMiL7EyX5DM8rE_bPQt_a4Fq_i6Ml4Bqk074IUYgLpE';
 export const workbookTabs = [1245809201, 1956591700, 423758257, 99198919] as const;
@@ -106,9 +111,9 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
     'Scope level', 'Selected amount ($M)', 'Selection', 'Original ledger cell', 'Organization ID', 'Budget activity',
     'Source amount ($M)', 'Cross-organization overlap IDs']);
   const extraRows = columns(extraSource, 'Non-RDT&E Funding', ['Organization ID', 'Fiscal Year',
-    'Amount (USD millions)', 'Treatment', 'Funding Component', 'Additive to APFIT Total?', 'Source / Basis'])
-    .map(([orgId,year,value,treatment,component,apfitAdditive,basis], index) =>
-      ({orgId,year,value,treatment,component,apfitAdditive,basis,row:index+1}));
+    'Amount (USD millions)', 'Treatment', 'Funding Component', 'Additive to APFIT Total?', 'Source / Basis', 'Funding Category'])
+    .map(([orgId,year,value,treatment,component,apfitAdditive,basis,category], index) =>
+      ({orgId,year,value,treatment,component,apfitAdditive,basis,category,row:index+1}));
   const index = new Map<string, {row: string[]; index: number}>();
   fundingRows.forEach((row, i) => {
     if (!/^IEORG-\d+$/.test(row[0])) return;
@@ -240,17 +245,30 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
   if (!components.length || !same(sum(components.map(c => c.amount)), planAmount)) {
     throw Error('APFIT components do not reconcile to the spend plan');
   }
-  const supplemental: typeof nonRdte = {
-    procurement:{'IEORG-0334':{amount:planAmount,basis:plans[0].basis,components}},
+  const sdaLaunch = extra.filter(row => row.orgId === 'IEORG-0178' &&
+    row.category === 'Procurement, Space Force' && row.component.startsWith('SDA Launch'));
+  const oscCredit = extra.filter(row => row.orgId === 'IEORG-0294' && row.component === 'FY2026 credit program spend plan');
+  if (sdaLaunch.length !== 1 || oscCredit.length !== 1) {
+    throw Error('SDA launch procurement or OSC credit funding row is missing or duplicated');
+  }
+
+  const launchAmount = amount(sdaLaunch[0].value);
+  const supplemental: SupplementalFunding = {
+    procurement:{
+      'IEORG-0334':{amount:planAmount,basis:plans[0].basis,components},
+      'IEORG-0178':{amount:launchAmount,basis:sdaLaunch[0].basis,
+        components:[{label:'SDA launch procurement',amount:launchAmount}]},
+    },
+    credit:{'IEORG-0294':{amount:amount(oscCredit[0].value),basis:oscCredit[0].basis}},
     authority:{'IEORG-0294':{amount:amount(lending[0].value),basis:lending[0].basis}},
   };
 
   // Each eligible workbook row is a signed record, even when component descriptions repeat.
-  // APFIT and OSC are handled by the controls above.
+  // APFIT and OSC are handled above, as is the SDA launch procurement row.
   const referenceFunding = new Map<string, number>();
   const awardEvidence = new Map<string, {amount:number; basis:string; treatment:string; row:number}[]>();
   for (const {orgId,value,treatment,basis,row} of extra) {
-    if (orgId === 'IEORG-0334' || orgId === 'IEORG-0294' ||
+    if (orgId === 'IEORG-0334' || orgId === 'IEORG-0294' || row === sdaLaunch[0].row ||
         !/\b(?:non[ -]additive|not additive)\b/i.test(treatment)) continue;
     if (!expected.has(orgId)) throw Error('Reference funding has an unknown organization ID: ' + orgId);
     const signedAmount = amount(value, true);

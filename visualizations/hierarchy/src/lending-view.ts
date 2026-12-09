@@ -1,4 +1,4 @@
-let enabled = true;
+let enabled = false;
 const listeners = new Set<() => void>();
 
 export function lendingViewEnabled() {

@@ -1,4 +1,4 @@
-import type {validateWorkbook, WorkbookOrg} from './workbook-data';
+import type {SupplementalFunding, validateWorkbook, WorkbookOrg} from './workbook-data';
 import nonRdte from './non-rdte.json';
 import rollupData from './funding-rollups.json';
 import {hierarchy, packSiblings, packEnclose, type HierarchyCircularNode} from 'd3-hierarchy';
@@ -47,10 +47,11 @@ export let layout = buildLayout();
 const amounts = new Map(snapshot.funding.map(item => [item.orgId,
   item.status === 'supported' ? Math.max(0,Number(item.amountMillionsDecimal)) : 0]));
 export const rollups = new Map(Object.entries(rollupData));
-export const procurement = new Map(Object.entries(nonRdte.procurement));
-export const lendingAuthority = new Map(Object.entries(nonRdte.authority));
+const bundledSupplemental: SupplementalFunding = nonRdte;
+export const procurement = new Map(Object.entries(bundledSupplemental.procurement));
+export const lendingAuthority = new Map(Object.entries(bundledSupplemental.authority));
 export const procurementByBranch = new Map<string, number>();
-export const OSC_CREDIT_SUBSIDY = 1500;
+export const creditFunding = new Map(Object.entries(bundledSupplemental.credit));
 export const creditSubsidyByBranch = new Map<string, number>();
 const fallbackArea = 8;
 function packLayout(root: Circle, showLending: boolean) {
@@ -58,7 +59,7 @@ function packLayout(root: Circle, showLending: boolean) {
     const procurementTotal = (procurement.get(node.data.id)?.amount ?? 0) +
       (node.children ?? []).reduce((sum, child) => sum + (procurementByBranch.get(child.data.id) ?? 0), 0);
     procurementByBranch.set(node.data.id, procurementTotal);
-    const creditSubsidy = (node.data.id === 'IEORG-0294' ? OSC_CREDIT_SUBSIDY : 0) +
+    const creditSubsidy = (creditFunding.get(node.data.id)?.amount ?? 0) +
       (node.children ?? []).reduce((sum, child) => sum + (creditSubsidyByBranch.get(child.data.id) ?? 0), 0);
     creditSubsidyByBranch.set(node.data.id, creditSubsidy);
     const rdte = rollups.get(node.data.id)?.amountMillions ?? amounts.get(node.data.id) ?? 0;
@@ -105,10 +106,12 @@ export function applyWorkbookData(next: ReturnType<typeof validateWorkbook>) {
   }
   rollups.clear();
   for (const [id, record] of next.rollups) rollups.set(id, record);
-  Object.assign(nonRdte.procurement, next.supplemental.procurement);
-  Object.assign(nonRdte.authority, next.supplemental.authority);
-  for (const [id, record] of Object.entries(nonRdte.procurement)) procurement.set(id, record);
-  for (const [id, record] of Object.entries(nonRdte.authority)) lendingAuthority.set(id, record);
+  procurement.clear();
+  creditFunding.clear();
+  lendingAuthority.clear();
+  for (const [id, record] of Object.entries(next.supplemental.procurement)) procurement.set(id, record);
+  for (const [id, record] of Object.entries(next.supplemental.credit)) creditFunding.set(id, record);
+  for (const [id, record] of Object.entries(next.supplemental.authority)) lendingAuthority.set(id, record);
   layout = buildLayout();
   lendingLayout = layout.copy() as Circle;
   byId.clear();

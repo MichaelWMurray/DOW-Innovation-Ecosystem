@@ -1,7 +1,7 @@
 import {getWorkbookRefresh, refreshWorkbook, subscribeWorkbookRefresh} from './workbook-refresh';
 import { lendingViewEnabled, subscribeToLendingView, toggleLendingView } from './lending-view';
 import './treemap.js';
-import {rollups, procurement, procurementByBranch, lendingAuthority, creditSubsidyByBranch} from './model';
+import {rollups, procurement, procurementByBranch, lendingAuthority, creditFunding, creditSubsidyByBranch} from './model';
 import approvedActivityData from './approved-activities.json';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -63,6 +63,7 @@ function App() {
   const spendPlan = org && procurement.get(org.id);
   const branchProcurement = org && procurementByBranch.get(org.id);
   const authority = org && lendingAuthority.get(org.id);
+  const credit = org && creditFunding.get(org.id);
   const branchCreditSubsidy = org && creditSubsidyByBranch.get(org.id);
   const isFiltered = !!(view.components.length || view.types.length);
   const matches = new Set(organizations.filter(record => (
@@ -304,8 +305,10 @@ function App() {
                 const muted = isFiltered && !context.has(id);
                 const logo = organizationLogo(id, failedLogos);
                 const lending = showLending ? lendingAuthority.get(id) : undefined;
-                const displayAmount = lending ? '$'+(lending.amount/1000)+'B' : creditSubsidy ? formatRollup((branchFunding?.amountMillions ?? Number(amount?.amountMillionsDecimal ?? 0)) + creditSubsidy, branchFunding?.ambiguousPools ?? 0) + ' including credit subsidy' : branchFunding ? formatRollup(branchFunding.amountMillions, branchFunding.ambiguousPools) + ' RDT&E hierarchy scope' : amount?.status==='supported' ? '$'+Number(amount!.amountMillionsDecimal).toLocaleString(undefined,{maximumFractionDigits:3})+'M' :
-                  amount?.status==='supported' ? '$0M' : 'Scope unavailable';
+                const total = (branchFunding?.amountMillions ?? Number(amount?.amountMillionsDecimal ?? 0)) + procurementAmount + creditSubsidy;
+                const displayAmount = lending ? '$'+(lending.amount/1000)+'B cumulative lending authority' :
+                  quantified || amount?.status==='supported' ? formatRollup(total, branchFunding?.ambiguousPools ?? 0) + ' identified funding' :
+                  'Scope unavailable';
                 return <g key={id} opacity={muted ? .18 : 1} className="logoBubble"
                   onClick={event => {event.stopPropagation();select(byId.get(id)!);}} onDoubleClick={event=>{event.stopPropagation();go(byId.get(id)!);}}>
                   <defs><clipPath id={'clip-'+id}><circle cx={x} cy={y} r={r}/></clipPath></defs>
@@ -316,14 +319,14 @@ function App() {
                   <circle cx={x} cy={y} r={r} fill="none" stroke={view.selected===id?'#14243a':color(node)[1]}
                     strokeWidth={view.selected===id?3:1.7} vectorEffect="non-scaling-stroke"
                     strokeDasharray={quantified?undefined:'4 3'}/>
-                  <title>{node.data.label+' · '+(procurementAmount ? formatRollup(procurementAmount, 0)+' procurement spend plan'+(branchFunding || creditSubsidy ? ' · '+displayAmount : '') : displayAmount)+(node.children?' · Zoom to organization':'')}</title>
+                  <title>{node.data.label+' · '+displayAmount+(node.children?' · Zoom to organization':'')}</title>
                 </g>;
               })}
             </g>
             <g pointerEvents="none">{visibleLabels.map(l=><g key={l.id} transform={`translate(${l.x} ${l.y})`}><rect x={-l.w/2} y="-3" width={l.w} height="23" rx="4" fill="white" fillOpacity=".9"/><text y="13" textAnchor="middle" className={l.top?'componentLabel':'leafLabel'}>{l.text}</text></g>)}</g>
           </svg>
         </div>
-        <footer>{showLending && <strong>OSC size uses cumulative lending authority. </strong>}All organizations remain nested and visible. Circle area reflects identified FY2026 funding, including the APFIT procurement spend plan and OSC credit subsidy appropriation. Parent circles expand when needed to contain children. Dashed circles indicate missing scope or zero. Pinch or scroll to zoom · drag to pan · click for details · double-click to zoom.</footer>
+        <footer>{showLending && <strong>OSC size uses cumulative lending authority. </strong>}All organizations remain nested and visible. Circle area reflects identified FY2026 funding, including APFIT and SDA procurement and the OSC credit program spend plan. Parent circles expand when needed to contain children. Dashed circles indicate missing scope or zero. Pinch or scroll to zoom · drag to pan · click for details · double-click to zoom.</footer>
         {focus.data.id.startsWith('view:') && focus!==layout && <div className="groupNote">Display grouping only. It does not indicate an organizational relationship.</div>}
         <span className="sr" aria-live="polite">{notice || (org ? 'Selected '+org.label : focus.data.label)}</span>
         {notice && <div className="notice">{notice}<button aria-label="Dismiss notice" onClick={() => setNotice('')}>×</button></div>}
@@ -346,16 +349,19 @@ function App() {
           </dl>
           {org.description && <p className="description">{org.description}</p>}
           <section className="funding">
+            {(spendPlan || credit) && <>
+              <div className="kicker">FY2026 DIRECT IDENTIFIED FUNDING</div>
+              <strong>{formatRollup(Number(amount?.amountMillionsDecimal ?? 0) + (spendPlan?.amount ?? 0) + (credit?.amount ?? 0), 0)}</strong>
+            </>}
             {!!branchProcurement && <>
-              <div className="kicker">FY2026 PROCUREMENT SPEND PLAN</div>
+              <div className="kicker">FY2026 PROCUREMENT</div>
               <strong>{formatRollup(branchProcurement, 0)}</strong>
-              {spendPlan ? <p>{spendPlan.components.map(c => c.label + ' ' + formatRollup(c.amount, 0)).join(' · ')}. {spendPlan.basis}.</p> : <p>Includes APFIT within this branch.</p>}
+              {spendPlan ? <p>{spendPlan.components.map(c => c.label + ' ' + formatRollup(c.amount, 0)).join(' · ')}. {spendPlan.basis}.</p> : <p>Includes procurement within this branch.</p>}
             </>}
             {!!branchCreditSubsidy && <>
-              <div className="kicker">CREDIT SUBSIDY APPROPRIATION</div>
+              <div className="kicker">FY2026 CREDIT PROGRAM SPEND PLAN</div>
               <strong>{formatRollup(branchCreditSubsidy, 0)}</strong>
-              <p>OSC credit subsidy under P.L.119-21, separate from FY2026 RDT&amp;E and cumulative lending authority.</p>
-              {authority && <p>Funding with lending authority off: {formatRollup(branchCreditSubsidy + Number(amount?.amountMillionsDecimal ?? 0), 0)}.</p>}
+              <p>The OSC credit program spend plan is shown separately from RDT&amp;E and cumulative lending authority.</p>
             </>}
             {authority && <>
               <div className="kicker">CUMULATIVE LENDING AUTHORITY</div>
@@ -363,17 +369,17 @@ function App() {
               <p>Reported as of May 2026. The sizing toggle uses lending authority for OSC. Funding totals report it separately.</p>
             </>}
             {rollup && <>
-              <div className="kicker">FY2026 RDT&E HIERARCHY REQUEST SCOPE</div>
+              <div className="kicker">FY2026 RDT&E HIERARCHY SCOPE</div>
               <strong>{formatRollup(rollup.amountMillions, rollup.ambiguousPools)}</strong>
               <p>Includes this organization and its descendants. Full program element and project scopes include their lower-level amounts.</p>
               {rollup.ambiguousPools > 0 && <p>Conservative estimate due to possible overlap in {rollup.ambiguousPools} funding {rollup.ambiguousPools === 1 ? 'pool' : 'pools'}.</p>}
             </>}
-            <div className="kicker">{rollup ? 'ORGANIZATION RDT&E REQUEST SCOPE' : 'SUPPORTED FY2026 RDT&E REQUEST SCOPE'}</div>
+            <div className="kicker">{rollup ? 'ORGANIZATION RDT&E SCOPE' : 'FY2026 IDENTIFIED RDT&E'}</div>
             <strong>{amount?.status==='supported' ? '$'+amount.amountMillionsDecimal+'M' :
-              amount?.status==='source_exception'?'Source review needed':'No supported FY2026 request scope recorded'}</strong>
+              amount?.status==='source_exception'?'Source review needed':'No FY2026 RDT&E identified'}</strong>
             {amount?.status==='supported' && amount.scope && <p>{amount.scope}</p>}
             {amount?.overlapNote && <p>Overlapping organizations · {amount.overlapNote}</p>}
-            <small>Published request scope attributed in the crosswalk. It may differ from the organization’s total budget or enacted funding. Parent and child figures must not be added.</small>
+            <small>Funding basis varies by workbook record. Parent figures may include funding attributed to their children.</small>
             {amount?.sourceLocator && <a href={'https://docs.google.com/spreadsheets/d/'+amount.sourceLocator.fileId+'/edit#gid='+(amount.sourceLocator.tab === 'Selected Funding Ledger' ? '1956591700' : '1245809201')+'&range=A'+amount.sourceLocator.row} target="_blank" rel="noreferrer">Funding workbook · row {amount.sourceLocator.row} ↗</a>}
             {approvedActivities.length > 0 && <details className="approvedActivities">
               <summary>Approved funding activities ({approvedActivities.length})</summary>
