@@ -123,9 +123,12 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
   if (!index.size) throw Error('Funding by Organization has no organization rows');
 
   const peLevels = ['R2', 'R1-COMBINED-PROGRAM-ENVELOPE', 'R1-COMBINED-MANAGED-PROGRAM-ENVELOPE'];
+  const spendPlanLevel = 'R1-PL11921-SPEND-PLAN';
   const projectLevels = ['R2A-PROJECT', 'R2A-PROJECT-RESIDUAL', 'R2A-PROGRAM', 'R3'];
   const baEnvelope = /^R2-BA([1-9])-(?:MANAGED-)?PROGRAM-ENVELOPE$/;
-  const scopeIds = new Set<string>(), locators = new Set<string>();
+  const scopeIds = new Set<string>();
+  const locators = new Map<string, {pe: string; level: string}[]>();
+  const isDiscretionaryCompanion = (level: string) => level.startsWith('R1-COMBINED-') && peLevels.includes(level);
   const selected = ledgerRows.flatMap((row, i) => {
     if (row[5] !== 'Selected') return [];
     const [id,pe,project,level,value,,locator,orgId,activity,sourceValue,overlaps] = row;
@@ -135,15 +138,21 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
       throw Error(location + ': missing scope ID, PE, source locator, or valid organization ID');
     }
     if (scopeIds.has(id)) throw Error(location + ': duplicate scope ID');
-    if (locators.has(locator)) throw Error(location + ': duplicate source locator ' + locator);
+    const prior = locators.get(locator) ?? [];
+    // The same R-1 line can cite two different budget columns for the same PE.
+    if (prior.some(row => row.pe !== pe || !(
+      (row.level === spendPlanLevel && isDiscretionaryCompanion(level)) ||
+      (level === spendPlanLevel && isDiscretionaryCompanion(row.level))
+    ))) throw Error(location + ': duplicate source locator ' + locator);
     if (projectLevels.includes(level)) {
       if (!project) throw Error(location + ': missing project for ' + level);
     } else if (envelopeActivity) {
       if (activity !== envelopeActivity) throw Error(location + ': envelope budget activity does not match the Budget activity column');
-    } else if (!peLevels.includes(level)) {
+    } else if (level !== spendPlanLevel && !peLevels.includes(level)) {
       throw Error(location + ': unsupported scope level ' + level);
     }
-    scopeIds.add(id); locators.add(locator);
+    scopeIds.add(id);
+    locators.set(locator, [...prior, {pe, level}]);
     const selectedAmount = amount(value);
     const residualLinks = envelopeActivity && amount(sourceValue) > selectedAmount
       ? overlaps.split(/[\s,;]+/).filter(Boolean) : [];
@@ -196,7 +205,11 @@ export function validateWorkbook([fundingSource, ledgerSource, extraSource, orga
     const records = descendants(id);
     if (!records.length) { rollups.set(id, null); continue; }
     let total = 0, ambiguousPools = 0;
-    for (const pe of grouped(records, row => row.pe).values()) {
+    for (const pool of grouped(records, row => row.pe).values()) {
+      // The ledger selects mandatory components separately and records the
+      // companion PE amount as discretionary funding or a residual.
+      total += sum(pool.filter(row => row.level === spendPlanLevel).map(row => row.value));
+      const pe = pool.filter(row => row.level !== spendPlanLevel);
       const full = pe.filter(row => peLevels.includes(row.level)).map(row => row.value);
       if (full.length) {
         total += Math.max(...full);
