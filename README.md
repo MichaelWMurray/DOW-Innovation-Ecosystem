@@ -16,6 +16,7 @@ An 11-column organizational reference chart, formatted for one 17 x 11-inch land
 
 - [Explore the interactive map](https://kumu.io/mwmurray/innovationecosystem#innovation-ecosystem)
 - [Connect on LinkedIn](https://www.linkedin.com/in/michael-w-murray)
+- [Download the December 2026 chart (PDF)](https://michaelwmurray.github.io/DOW-Innovation-Ecosystem/DoW_Innovation_Ecosystem_11x17_December_2026.pdf)
 - [Download chart releases](https://github.com/MichaelWMurray/DOW-Innovation-Ecosystem/releases)
 
 Independent reference; not an official DoW publication.
